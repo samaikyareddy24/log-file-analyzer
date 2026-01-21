@@ -1,55 +1,35 @@
-# ==========================================
-# Log File Analyzer - IT Operations
-# ==========================================
-
 import re
 import pandas as pd
 import matplotlib.pyplot as plt
-import logging
+from collections import Counter
 
-# ------------------------------------------
-# Logging Configuration
-# ------------------------------------------
-logging.basicConfig(
-    filename="log_analyzer.log",
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
-)
-
-# ------------------------------------------
-# Regex for Apache Log Format
-# ------------------------------------------
+# -------------------------------
+# REGEX FOR LOG FORMAT
+# -------------------------------
 LOG_PATTERN = re.compile(
-    r'(?P<ip>\d+\.\d+\.\d+\.\d+)\s+-\s+-\s+'
-    r'\[(?P<timestamp>[^\]]+)\]\s+'
-    r'"(?P<method>GET|POST|PUT|DELETE)\s+'
-    r'(?P<url>[^ ]+)\s+HTTP/[\d.]+"\s+'
-    r'(?P<status>\d{3})\s+'
-    r'(?P<size>\d+)'
+    r"(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+"
+    r"(?P<ip>\d+\.\d+\.\d+\.\d+)\s+"
+    r"(?P<method>GET|POST)\s+"
+    r"(?P<status>\d{3})"
 )
 
-# ------------------------------------------
-# Read & Parse Log File
-# ------------------------------------------
-def parse_log_file(file_path):
+# -------------------------------
+# PARSE LOG FILE
+# -------------------------------
+def parse_logs(file_path):
     records = []
-    invalid_lines = 0
 
     with open(file_path, "r") as file:
         for line in file:
             match = LOG_PATTERN.search(line)
             if match:
                 records.append(match.groupdict())
-            else:
-                invalid_lines += 1
-                logging.warning(f"Invalid log entry skipped: {line.strip()}")
 
-    print(f"Invalid log entries skipped: {invalid_lines}")
     return pd.DataFrame(records)
 
-# ------------------------------------------
-# Analyze Logs
-# ------------------------------------------
+# -------------------------------
+# ANALYSIS
+# -------------------------------
 def analyze_logs(df):
     df["status"] = df["status"].astype(int)
 
@@ -62,57 +42,175 @@ def analyze_logs(df):
 
     return total_requests, total_errors, error_counts, top_ips
 
-# ------------------------------------------
-# Plot Error Distribution
-# ------------------------------------------
-def plot_error_distribution(error_counts):
+# -------------------------------
+# CREATE CHARTS
+# -------------------------------
+def create_charts(error_counts):
+    # Bar Chart
     plt.figure(figsize=(8, 5))
-    error_counts.plot(kind="bar")
+    error_counts.plot(kind="bar", color="tomato")
     plt.title("HTTP Error Distribution")
     plt.xlabel("Error Code")
     plt.ylabel("Frequency")
-    plt.grid(True)
+    plt.grid(axis="y")
     plt.tight_layout()
-    plt.savefig("error_distribution.png")
-    plt.show()
+    plt.savefig("error_bar.png")
+    plt.close()
 
-# ------------------------------------------
-# Main Function
-# ------------------------------------------
+    # Pie Chart
+    plt.figure(figsize=(6, 6))
+    error_counts.plot(
+        kind="pie",
+        autopct="%1.1f%%",
+        startangle=90
+    )
+    plt.title("Error Distribution (%)")
+    plt.ylabel("")
+    plt.tight_layout()
+    plt.savefig("error_pie.png")
+    plt.close()
+
+# -------------------------------
+# HTML DASHBOARD
+# -------------------------------
+def generate_html(total, errors, error_counts, top_ips):
+    html = f"""
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Log Analysis Dashboard</title>
+    <style>
+        body {{
+            font-family: 'Segoe UI', sans-serif;
+            background: linear-gradient(to right, #667eea, #764ba2);
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }}
+
+        h1 {{
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }}
+
+        .container {{
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+        }}
+
+        .card {{
+            background: white;
+            width: 280px;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0px 6px 15px rgba(0,0,0,0.2);
+            text-align: center;
+            transition: transform 0.2s;
+        }}
+
+        .card:hover {{
+            transform: scale(1.05);
+        }}
+
+        .blue {{ background: linear-gradient(135deg, #74ebd5, #ACB6E5); }}
+        .red {{ background: linear-gradient(135deg, #ff758c, #ff7eb3); }}
+        .green {{ background: linear-gradient(135deg, #43cea2, #185a9d); }}
+
+        .card h2 {{
+            color: white;
+            font-size: 28px;
+        }}
+
+        .card h3 {{
+            color: white;
+        }}
+
+        .section {{
+            background: white;
+            margin: 30px auto;
+            padding: 25px;
+            width: 85%;
+            border-radius: 15px;
+            box-shadow: 0px 6px 15px rgba(0,0,0,0.2);
+        }}
+
+        img {{
+            width: 100%;
+            border-radius: 10px;
+        }}
+
+        ul {{
+            text-align: left;
+            font-size: 16px;
+        }}
+    </style>
+</head>
+
+<body>
+
+<h1>📊 Log Analysis Dashboard</h1>
+
+<div class="container">
+    <div class="card blue">
+        <h3>Total Requests</h3>
+        <h2>{total}</h2>
+    </div>
+
+    <div class="card red">
+        <h3>Total Errors</h3>
+        <h2>{errors}</h2>
+    </div>
+
+    <div class="card green">
+        <h3>Unique Error IPs</h3>
+        <h2>{len(top_ips)}</h2>
+    </div>
+</div>
+
+<div class="section">
+    <h2>📈 Error Distribution (Bar Chart)</h2>
+    <img src="error_bar.png">
+</div>
+
+<div class="section">
+    <h2>📊 Error Distribution (Pie Chart)</h2>
+    <img src="error_pie.png">
+</div>
+
+<div class="section">
+    <h2>🌐 Top 5 IPs Generating Errors</h2>
+    <ul>
+        {''.join(f"<li>{ip} → {count} errors</li>" for ip, count in top_ips.items())}
+    </ul>
+</div>
+
+</body>
+</html>
+"""
+
+    with open("log_report.html", "w", encoding="utf-8") as f:
+        f.write(html)
+
+# -------------------------------
+# MAIN
+# -------------------------------
 def main():
-    log_file = "server_log.txt"
+    df = parse_logs("server_log.txt")
 
-    try:
-        logging.info("Log Analyzer Started")
+    if df.empty:
+        print("❌ No valid log entries found.")
+        return
 
-        df = parse_log_file(log_file)
+    total, errors, error_counts, top_ips = analyze_logs(df)
 
-        if df.empty:
-            print("No valid log data found.")
-            return
+    create_charts(error_counts)
+    generate_html(total, errors, error_counts, top_ips)
 
-        total_requests, total_errors, error_counts, top_ips = analyze_logs(df)
+    print("\n✅ Log Analysis Completed Successfully!")
+    print("📄 Open log_report.html")
 
-        print("\n========= LOG SUMMARY REPORT =========")
-        print(f"Total Requests      : {total_requests}")
-        print(f"Total Error Requests: {total_errors}")
-
-        print("\n--- Error Code Frequency ---")
-        print(error_counts)
-
-        print("\n--- Top 5 IPs Generating Errors ---")
-        print(top_ips)
-
-        plot_error_distribution(error_counts)
-
-        logging.info("Log analysis completed successfully")
-
-    except Exception as e:
-        logging.error(f"Program error: {e}")
-        print("An error occurred. Check log_analyzer.log")
-
-# ------------------------------------------
-# Run Program
-# ------------------------------------------
 if __name__ == "__main__":
     main()
